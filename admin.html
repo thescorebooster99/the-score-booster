@@ -113,6 +113,38 @@ async function logout(){
 }
 </script>
  <div id="adminSections" style="display:none;">
+  
+<div class="section">
+<h2>Student Exam Results</h2>
+
+<input id="resultSearch" placeholder="Search Student Name, ID or Exam">
+
+<button onclick="loadExamResults()">Refresh Results</button>
+
+<p id="resultsMessage"></p>
+<p id="resultsSummary"></p>
+
+<div style="overflow-x:auto;">
+<table border="1" cellpadding="8" cellspacing="0" width="100%">
+<thead>
+<tr>
+<th>Student</th>
+<th>Student Code</th>
+<th>Exam</th>
+<th>Score</th>
+<th>Total</th>
+<th>Correct</th>
+<th>Wrong</th>
+<th>Unanswered</th>
+<th>Submitted</th>
+</tr>
+</thead>
+<tbody id="resultsBody">
+<tr><td colspan="9">Click Refresh Results</td></tr>
+</tbody>
+</table>
+</div>
+</div>
  <hr>
 <h3>MCQ Exam Management</h3>
 
@@ -681,5 +713,124 @@ async function deleteFreePDF(path) {
 
 <div id="freePdfList"></div>
 </div>
+<script>
+ let allExamResults = [];
+
+async function loadExamResults() {
+  const msg = document.getElementById("resultsMessage");
+  const body = document.getElementById("resultsBody");
+
+  msg.textContent = "Loading results...";
+  body.innerHTML = "";
+
+  try {
+    const { data: isAdmin, error: adminError } =
+      await window.sb.rpc("is_admin");
+
+    if (adminError) throw adminError;
+    if (!isAdmin) throw new Error("Admin permission required.");
+
+    const { data: attempts, error } = await window.sb
+      .from("exam_attempts")
+      .select("student_id,exam_id,score,total_marks,correct_count,wrong_count,submitted_at")
+      .order("submitted_at", { ascending: false });
+
+    if (error) throw error;
+
+    const studentIds = [...new Set(attempts.map(x => x.student_id).filter(Boolean))];
+    const examIds = [...new Set(attempts.map(x => x.exam_id).filter(Boolean))];
+
+    let students = [];
+    let exams = [];
+
+    if (studentIds.length) {
+      const r = await window.sb.from("students")
+        .select("id,student_name,student_code")
+        .in("id", studentIds);
+      if (r.error) throw r.error;
+      students = r.data || [];
+    }
+
+    if (examIds.length) {
+      const r = await window.sb.from("exams")
+        .select("id,title,question_limit")
+        .in("id", examIds);
+      if (r.error) throw r.error;
+      exams = r.data || [];
+    }
+
+    const sm = new Map(students.map(x => [x.id, x]));
+    const em = new Map(exams.map(x => [x.id, x]));
+
+    allExamResults = attempts.map(a => {
+      const s = sm.get(a.student_id) || {};
+      const e = em.get(a.exam_id) || {};
+
+      const correct = Number(a.correct_count || 0);
+      const wrong = Number(a.wrong_count || 0);
+      const totalQuestions = Number(e.question_limit || a.total_marks || 0);
+
+      return {
+        name: s.student_name || "Not found",
+        code: s.student_code || "-",
+        exam: e.title || "Not found",
+        score: a.score,
+        total: a.total_marks,
+        correct,
+        wrong,
+        unanswered: Math.max(0, totalQuestions - correct - wrong),
+        date: a.submitted_at
+          ? new Date(a.submitted_at).toLocaleString()
+          : "-"
+      };
+    });
+
+    showExamResults(allExamResults);
+
+    msg.textContent = "Results loaded successfully.";
+    document.getElementById("resultsSummary").textContent =
+      "Total submitted exams: " + allExamResults.length;
+
+  } catch (e) {
+    msg.textContent = "Error: " + e.message;
+  }
+}
+
+function showExamResults(rows) {
+  const body = document.getElementById("resultsBody");
+  body.innerHTML = "";
+
+  if (!rows.length) {
+    body.innerHTML = "<tr><td colspan='9'>No results found.</td></tr>";
+    return;
+  }
+
+  rows.forEach(r => {
+    const tr = document.createElement("tr");
+
+    [r.name, r.code, r.exam, r.score, r.total,
+     r.correct, r.wrong, r.unanswered, r.date
+    ].forEach(value => {
+      const td = document.createElement("td");
+      td.textContent = value ?? "-";
+      tr.appendChild(td);
+    });
+
+    body.appendChild(tr);
+  });
+}
+
+document.getElementById("resultSearch").addEventListener("input", function() {
+  const q = this.value.toLowerCase().trim();
+
+  const filtered = allExamResults.filter(r =>
+    [r.name, r.code, r.exam].some(v =>
+      String(v).toLowerCase().includes(q)
+    )
+  );
+
+  showExamResults(filtered);
+});
+<script>
 </body>
 </html>
