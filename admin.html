@@ -282,8 +282,32 @@ placeholder="Paste MCQ JSON here"></textarea>
 
 <button onclick="loadFreePDFs()">Refresh PDF List</button>
 <div id="freePdfList"></div>
-</div>
+  
+<!-- INFORMATION MANAGEMENT -->
+<div class="section">
+<h2>Public Information Management</h2>
 
+<input id="infoTitle" placeholder="Information Title">
+
+<textarea id="infoContent" rows="7"
+placeholder="Write information or notice here..."></textarea>
+
+<label>Attach PDF (Optional)</label>
+<input type="file" id="infoPdf" accept="application/pdf">
+
+<input type="hidden" id="infoEditId">
+
+<button onclick="saveInformation()">Publish Information</button>
+<button onclick="clearInformationForm()" style="background:#64748b">
+Clear Form
+</button>
+
+<p id="infoMessage"></p>
+
+<hr>
+<h3>Published Information</h3>
+<button onclick="loadInformationAdmin()">Refresh Information List</button>
+<div id="adminInfoList"></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -835,6 +859,190 @@ document.getElementById("resultSearch").addEventListener("input",function(){
 
  showExamResults(filtered);
 });
+
+// PUBLIC INFORMATION MANAGEMENT
+
+async function saveInformation(){
+ const msg=document.getElementById("infoMessage");
+ const title=document.getElementById("infoTitle").value.trim();
+ const content=document.getElementById("infoContent").value.trim();
+ const file=document.getElementById("infoPdf").files[0];
+ const editId=document.getElementById("infoEditId").value;
+
+ try{
+  if(!title || (!content && !file)){
+   throw new Error("Title and information or PDF are required.");
+  }
+
+  if(file && file.type!=="application/pdf"){
+   throw new Error("Only PDF files are allowed.");
+  }
+
+  if(file && file.size>40*1024*1024){
+   throw new Error("PDF must be under 40 MB.");
+  }
+
+  const {data:{user},error:userError}=await window.sb.auth.getUser();
+  if(userError || !user) throw new Error("Admin login required.");
+
+  const {data:isAdmin,error:adminError}=await window.sb.rpc("is_admin");
+  if(adminError || !isAdmin) throw new Error("Admin permission required.");
+
+  msg.textContent="Publishing...";
+
+  let filePath=null;
+  let fileName=null;
+
+  if(editId){
+   const {data:old,error:oldError}=await window.sb
+    .from("information_posts")
+    .select("file_path,file_name")
+    .eq("id",editId)
+    .single();
+
+   if(oldError) throw oldError;
+   filePath=old.file_path;
+   fileName=old.file_name;
+  }
+
+  if(file){
+   const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+   filePath=Date.now()+"-"+safeName;
+   fileName=file.name;
+
+   const {error:uploadError}=await window.sb.storage
+    .from("information-files")
+    .upload(filePath,file,{
+     contentType:"application/pdf",
+     upsert:false
+    });
+
+   if(uploadError) throw uploadError;
+  }
+
+  const record={
+   title,
+   content,
+   file_path:filePath,
+   file_name:fileName,
+   is_published:true,
+   updated_at:new Date().toISOString()
+  };
+
+  let result;
+
+  if(editId){
+   result=await window.sb.from("information_posts")
+    .update(record).eq("id",editId);
+  }else{
+   result=await window.sb.from("information_posts")
+    .insert(record);
+  }
+
+  if(result.error){
+   if(filePath && file){
+    await window.sb.storage.from("information-files").remove([filePath]);
+   }
+   throw result.error;
+  }
+
+  msg.textContent="Information published successfully!";
+  clearInformationForm();
+  await loadInformationAdmin();
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
+
+function clearInformationForm(){
+ document.getElementById("infoTitle").value="";
+ document.getElementById("infoContent").value="";
+ document.getElementById("infoPdf").value="";
+ document.getElementById("infoEditId").value="";
+}
+
+async function loadInformationAdmin(){
+ const area=document.getElementById("adminInfoList");
+ area.textContent="Loading...";
+
+ try{
+  const {data,error}=await window.sb.from("information_posts")
+   .select("*").order("created_at",{ascending:false});
+
+  if(error) throw error;
+
+  area.innerHTML="";
+
+  if(!data.length){
+   area.textContent="No information published yet.";
+   return;
+  }
+
+  data.forEach(post=>{
+   const item=document.createElement("div");
+   item.style.cssText="padding:12px;margin:10px 0;background:#f1f5f9;border-radius:8px";
+
+   const heading=document.createElement("h3");
+   heading.textContent=post.title;
+
+   const status=document.createElement("p");
+   status.textContent=post.is_published?"Published":"Unpublished";
+
+   const edit=document.createElement("button");
+   edit.textContent="Edit";
+   edit.onclick=()=>{
+    document.getElementById("infoTitle").value=post.title;
+    document.getElementById("infoContent").value=post.content||"";
+    document.getElementById("infoEditId").value=post.id;
+    document.getElementById("infoMessage").textContent=
+     "Editing: "+post.title+" (Select a new PDF only if replacing the old one.)";
+    window.scrollTo({top:document.getElementById("infoTitle").getBoundingClientRect().top+window.scrollY-100,behavior:"smooth"});
+   };
+
+   const del=document.createElement("button");
+   del.textContent="Delete";
+   del.style.background="#dc2626";
+   del.onclick=()=>deleteInformation(post.id,post.file_path);
+
+   item.append(heading,status,edit,del);
+   area.appendChild(item);
+  });
+
+ }catch(e){
+  area.textContent="Error: "+e.message;
+ }
+}
+
+async function deleteInformation(id,path){
+ if(!confirm("Delete this information?")) return;
+
+ const msg=document.getElementById("infoMessage");
+
+ try{
+  const {data:isAdmin,error:adminError}=await window.sb.rpc("is_admin");
+  if(adminError || !isAdmin) throw new Error("Admin permission required.");
+
+  const {error}=await window.sb.from("information_posts")
+   .delete().eq("id",id);
+
+  if(error) throw error;
+
+  if(path){
+   const {error:fileError}=await window.sb.storage
+    .from("information-files").remove([path]);
+   if(fileError) msg.textContent="Information deleted; PDF cleanup failed: "+fileError.message;
+   else msg.textContent="Information deleted successfully!";
+  }else{
+   msg.textContent="Information deleted successfully!";
+  }
+
+  await loadInformationAdmin();
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
 
 </script>
 
