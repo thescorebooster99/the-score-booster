@@ -1,0 +1,113 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Information - The SCORE Booster</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f1f5f9;color:#20232b}
+header{background:#123c69;color:white;padding:20px;text-align:center}
+header h2{margin:0}
+header a{color:white;text-decoration:none;font-size:14px}
+.container{max-width:850px;margin:25px auto;padding:15px}
+.info-card{background:white;padding:22px;margin:16px 0;border-radius:12px;box-shadow:0 4px 15px #0000000c}
+.info-card h3{color:#123c69;margin-top:0}
+.info-card p{line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.date{font-size:12px;color:#777}
+.pdf-link{display:inline-block;background:#123c69;color:white;padding:12px 18px;border-radius:7px;text-decoration:none;margin-top:10px}
+#status{text-align:center;color:#555}
+</style>
+</head>
+<body>
+
+<header>
+<h2>THE SCORE BOOSTER</h2>
+<p>Information & Important Notices</p>
+<a href="index.html">← Back to Home</a>
+</header>
+
+<div class="container">
+<h2>Latest Information</h2>
+<p id="status">Loading information...</p>
+<div id="informationList"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+
+<script>
+async function loadPublicInformation(){
+ const area=document.getElementById("informationList");
+ const status=document.getElementById("status");
+
+ try{
+  if(!window.sb) throw new Error("Connection unavailable. Please refresh.");
+
+  const {data,error}=await window.sb
+   .from("information_posts")
+   .select("id,title,content,file_path,file_name,created_at")
+   .eq("is_published",true)
+   .order("created_at",{ascending:false});
+
+  if(error) throw error;
+
+  area.innerHTML="";
+
+  if(!data.length){
+   status.textContent="No information available right now.";
+   return;
+  }
+
+  status.textContent="";
+
+  data.forEach(post=>{
+   const card=document.createElement("div");
+   card.className="info-card";
+
+   const title=document.createElement("h3");
+   title.textContent=post.title;
+
+   const date=document.createElement("div");
+   date.className="date";
+   date.textContent=new Date(post.created_at).toLocaleString();
+
+   const content=document.createElement("p");
+   content.textContent=post.content||"";
+
+   card.append(title,date);
+
+   if(post.content){
+    card.appendChild(content);
+   }
+
+   if(post.file_path){
+    const {data:urlData}=window.sb.storage
+     .from("information-files")
+     .getPublicUrl(post.file_path);
+
+    const link=document.createElement("a");
+    link.className="pdf-link";
+    link.href=urlData.publicUrl;
+    link.target="_blank";
+    link.rel="noopener";
+    link.textContent="📄 Read PDF: "+(post.file_name||"Open PDF");
+
+    card.appendChild(link);
+   }
+
+   area.appendChild(card);
+  });
+
+ }catch(e){
+  status.textContent="Error: "+e.message;
+ }
+}
+
+loadPublicInformation();
+</script>
+
+</body>
+</html>
