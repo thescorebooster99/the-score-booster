@@ -109,5 +109,38 @@ async function loadPublicInformation(){
 loadPublicInformation();
 </script>
 
+<!-- WEBSITE VISITOR TRACKING -->
+<script>
+(function(){
+  if(!window.sb) return;
+
+  let visitorId=localStorage.getItem("score_visitor_id");
+
+  if(!visitorId){
+    visitorId=crypto.randomUUID();
+    localStorage.setItem("score_visitor_id",visitorId);
+  }
+
+  const page=location.pathname.split("/").pop()||"index.html";
+
+  async function track(isPageView){
+    try{
+      await window.sb.rpc("track_website_visit",{
+        p_visitor_id:visitorId,
+        p_page_path:page,
+        p_is_page_view:isPageView
+      });
+    }catch(e){
+      console.error("Visitor tracking error:",e.message);
+    }
+  }
+
+  track(true);
+
+  // Update active visitor status every minute
+  setInterval(()=>track(false),60000);
+})();
+</script>
+
 </body>
 </html>
