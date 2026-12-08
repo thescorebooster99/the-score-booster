@@ -1067,6 +1067,87 @@ async function deleteInformation(id,path){
  }
 }
 
+// WEBSITE ANALYTICS
+
+async function loadWebsiteAnalytics(){
+ const msg=document.getElementById("analyticsMessage");
+ const cards=document.getElementById("analyticsCards");
+ const daily=document.getElementById("dailyAnalytics");
+ const pages=document.getElementById("topPages");
+
+ msg.textContent="Loading analytics...";
+ cards.innerHTML="";
+ daily.innerHTML="";
+ pages.innerHTML="";
+
+ try{
+  const {data:isAdmin,error:adminError}=await window.sb.rpc("is_admin");
+  if(adminError) throw adminError;
+  if(!isAdmin) throw new Error("Admin permission required.");
+
+  const {data,error}=await window.sb.rpc("get_website_analytics");
+  if(error) throw error;
+
+  const metrics=[
+   ["Total Visitors",data.total_visitors],
+   ["Total Page Views",data.total_views],
+   ["Today's Visitors",data.today_visitors],
+   ["Today's Views",data.today_views],
+   ["Active Visitors",data.active_visitors]
+  ];
+
+  metrics.forEach(([name,value])=>{
+   const card=document.createElement("div");
+   card.style.cssText="background:#eaf2fb;padding:18px;border-radius:10px;text-align:center";
+
+   const heading=document.createElement("div");
+   heading.textContent=name;
+   heading.style.cssText="font-size:13px;color:#475569";
+
+   const number=document.createElement("h2");
+   number.textContent=Number(value||0).toLocaleString();
+   number.style.margin="10px 0";
+
+   card.append(heading,number);
+   cards.appendChild(card);
+  });
+
+  (data.daily||[]).forEach(day=>{
+   const row=document.createElement("div");
+   row.style.cssText="padding:10px;margin:7px 0;background:#f1f5f9;border-radius:7px";
+
+   const label=document.createElement("strong");
+   label.textContent=day.date;
+
+   const detail=document.createElement("p");
+   detail.textContent=
+    "Visitors: "+day.visitors+" | Page Views: "+day.views;
+
+   row.append(label,detail);
+   daily.appendChild(row);
+  });
+
+  if(!data.daily || !data.daily.length){
+   daily.textContent="No data available.";
+  }
+
+  (data.top_pages||[]).forEach(item=>{
+   const row=document.createElement("p");
+   row.textContent=item.page+" — "+item.views+" views";
+   pages.appendChild(row);
+  });
+
+  if(!data.top_pages || !data.top_pages.length){
+   pages.textContent="No page view data available.";
+  }
+
+  msg.textContent="Analytics updated successfully.";
+
+ }catch(e){
+  msg.textContent="Analytics Error: "+e.message;
+ }
+}
+
 </script>
 
 </body>
