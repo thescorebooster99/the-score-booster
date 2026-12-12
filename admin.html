@@ -147,6 +147,48 @@ placeholder="Search Student Name, ID or Exam">
 </div>
 </div>
 
+<!-- PUBLIC EXAM MANAGEMENT -->
+<div class="section">
+<h2>🌐 Public Exam Management</h2>
+
+<h3>Set Exam Visibility</h3>
+<input id="publicExamId" placeholder="Enter Exam UUID">
+
+<select id="publicVisibility">
+<option value="true">Public - Anyone Can Attend</option>
+<option value="false">Private - Student Login Required</option>
+</select>
+
+<button onclick="setExamVisibility()">Save Visibility</button>
+<p id="visibilityMessage"></p>
+
+<hr>
+
+<h3>Public Exam Results</h3>
+<button onclick="loadPublicExamResults()">Refresh Public Results</button>
+<p id="publicResultsMessage"></p>
+
+<div style="overflow-x:auto">
+<table width="100%">
+<thead>
+<tr>
+<th>Student Name</th>
+<th>Mobile</th>
+<th>Exam</th>
+<th>Score</th>
+<th>Total</th>
+<th>Correct</th>
+<th>Wrong</th>
+<th>Submitted</th>
+</tr>
+</thead>
+<tbody id="publicResultsBody">
+<tr><td colspan="8">Click Refresh Public Results</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+
 <hr>
 
 <!-- EXAM CREATION -->
@@ -1146,6 +1188,88 @@ async function loadWebsiteAnalytics(){
 
  }catch(e){
   msg.textContent="Analytics Error: "+e.message;
+ }
+}
+
+// SET PUBLIC OR PRIVATE
+async function setExamVisibility(){
+ const examId=document.getElementById("publicExamId").value.trim();
+ const visibility=document.getElementById("publicVisibility").value==="true";
+ const msg=document.getElementById("visibilityMessage");
+
+ if(!examId){
+  msg.textContent="Please enter Exam UUID.";
+  return;
+ }
+
+ msg.textContent="Saving...";
+
+ try{
+  const {data,error}=await window.sb.rpc("admin_set_exam_visibility",{
+   p_exam_id:examId,
+   p_is_public:visibility
+  });
+
+  if(error) throw error;
+
+  msg.textContent=visibility
+   ? "Exam is now PUBLIC."
+   : "Exam is now PRIVATE.";
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
+
+// LOAD PUBLIC EXAM RESULTS
+async function loadPublicExamResults(){
+ const body=document.getElementById("publicResultsBody");
+ const msg=document.getElementById("publicResultsMessage");
+
+ body.innerHTML="";
+ msg.textContent="Loading...";
+
+ try{
+  const {data,error}=await window.sb.rpc(
+   "admin_get_public_exam_results"
+  );
+
+  if(error) throw error;
+
+  if(!data || !data.length){
+   body.innerHTML="<tr><td colspan='8'>No public results yet.</td></tr>";
+   msg.textContent="No results found.";
+   return;
+  }
+
+  data.forEach(r=>{
+   const tr=document.createElement("tr");
+
+   [
+    r.student_name,
+    r.mobile_number,
+    r.exam_title,
+    r.score,
+    r.total_marks,
+    r.correct_count,
+    r.wrong_count,
+    r.submitted_at
+      ? new Date(r.submitted_at).toLocaleString()
+      : "-"
+   ].forEach(value=>{
+    const td=document.createElement("td");
+    td.textContent=value??"-";
+    tr.appendChild(td);
+   });
+
+   body.appendChild(tr);
+  });
+
+  msg.textContent="Total Public Attempts: "+data.length;
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+  body.innerHTML="<tr><td colspan='8'>Could not load results.</td></tr>";
  }
 }
 
