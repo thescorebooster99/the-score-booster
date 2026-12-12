@@ -1,0 +1,466 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Public Exams - The SCORE Booster</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ font-family:Arial,sans-serif;
+ background:#fff7f1;
+ color:#20232b;
+ padding:15px;
+}
+.container{
+ max-width:750px;
+ margin:20px auto;
+}
+.header{
+ background:#a9431d;
+ color:white;
+ padding:22px;
+ border-radius:14px;
+ text-align:center;
+}
+.card{
+ background:white;
+ padding:20px;
+ border-radius:12px;
+ margin-top:16px;
+ box-shadow:0 2px 10px #00000012;
+}
+button{
+ background:#ed713d;
+ color:white;
+ border:0;
+ padding:12px 18px;
+ border-radius:8px;
+ font-size:15px;
+ cursor:pointer;
+ margin:5px 0;
+}
+button:disabled{opacity:.5}
+input{
+ width:100%;
+ padding:13px;
+ margin:8px 0;
+ border:1px solid #ccc;
+ border-radius:7px;
+ font-size:16px;
+}
+.exam{
+ border:1px solid #eee;
+ padding:15px;
+ border-radius:10px;
+ margin:12px 0;
+}
+.question{
+ border-bottom:1px solid #eee;
+ padding:15px 0;
+}
+.option{
+ display:block;
+ padding:10px;
+ margin:7px 0;
+ background:#fff7f1;
+ border-radius:7px;
+ cursor:pointer;
+}
+.option input{width:auto;margin-right:8px}
+#timer{
+ position:sticky;
+ top:5px;
+ background:#a9431d;
+ color:white;
+ padding:12px;
+ text-align:center;
+ border-radius:8px;
+ font-size:20px;
+ font-weight:bold;
+ z-index:5;
+}
+.muted{color:#687080;font-size:14px}
+.hidden{display:none}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<div class="header">
+<h1>📝 PUBLIC EXAMS</h1>
+<p>The SCORE Booster</p>
+</div>
+
+<div id="listSection" class="card">
+<h2>Available Public Exams</h2>
+<p id="listMessage">Loading exams...</p>
+<div id="examList"></div>
+</div>
+
+<div id="startSection" class="card hidden">
+<h2 id="selectedTitle">Start Exam</h2>
+<p class="muted" id="examDetails"></p>
+
+<label>Student Name *</label>
+<input id="studentName" placeholder="Enter your full name">
+
+<label>Mobile Number *</label>
+<input id="mobileNumber" type="tel"
+placeholder="Enter your mobile number">
+
+<button onclick="startExam()">Start Exam</button>
+<button onclick="showExamList()" style="background:#687080">
+Back
+</button>
+<p id="startMessage"></p>
+</div>
+
+<div id="examSection" class="card hidden">
+<div id="timer">Time: --:--</div>
+<h2 id="examHeading"></h2>
+<p id="questionProgress" class="muted"></p>
+<div id="questionsArea"></div>
+<button id="submitButton" onclick="submitExam()">
+Submit Exam
+</button>
+<p id="examMessage"></p>
+</div>
+
+<div id="resultSection" class="card hidden">
+<h2>🎉 Exam Result</h2>
+<div id="resultDetails"></div>
+<button onclick="showExamList()">Back to Public Exams</button>
+</div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+
+<script>
+let selectedExam=null;
+let sessionId=null;
+let questions=[];
+let answers={};
+let timerInterval=null;
+let saveTimeout=null;
+let submitting=false;
+let deadline=null;
+
+function showOnly(id){
+ ["listSection","startSection","examSection","resultSection"]
+ .forEach(x=>document.getElementById(x).classList.add("hidden"));
+ document.getElementById(id).classList.remove("hidden");
+}
+
+function showExamList(){
+ clearInterval(timerInterval);
+ showOnly("listSection");
+ loadExams();
+}
+
+function getRows(data){
+ if(Array.isArray(data)) return data;
+ if(data && Array.isArray(data.data)) return data.data;
+ if(data && typeof data==="object") return [data];
+ return [];
+}
+
+async function loadExams(){
+ const list=document.getElementById("examList");
+ const msg=document.getElementById("listMessage");
+ list.innerHTML="";
+ msg.textContent="Loading exams...";
+
+ try{
+  const {data,error}=await window.sb.rpc("get_public_exam_list");
+  if(error) throw error;
+
+  const exams=getRows(data);
+  if(!exams.length){
+   msg.textContent="No public exams available right now.";
+   return;
+  }
+
+  msg.textContent="Select an exam to participate.";
+
+  exams.forEach(exam=>{
+   const div=document.createElement("div");
+   div.className="exam";
+
+   const title=document.createElement("h3");
+   title.textContent=exam.title || "Untitled Exam";
+
+   const info=document.createElement("p");
+   info.className="muted";
+   info.textContent=
+    "Duration: "+(exam.duration_minutes || "-")+" minutes"+
+    (exam.question_limit ? " | Questions: "+exam.question_limit : "");
+
+   const btn=document.createElement("button");
+   btn.textContent="Attend Exam";
+   btn.onclick=()=>selectExam(exam);
+
+   div.append(title,info,btn);
+   list.appendChild(div);
+  });
+
+ }catch(e){
+  msg.textContent="Error loading exams: "+e.message;
+ }
+}
+
+function selectExam(exam){
+ selectedExam=exam;
+ document.getElementById("selectedTitle").textContent=exam.title;
+ document.getElementById("examDetails").textContent=
+  "Duration: "+(exam.duration_minutes || "-")+" minutes";
+ document.getElementById("studentName").value="";
+ document.getElementById("mobileNumber").value="";
+ document.getElementById("startMessage").textContent="";
+ showOnly("startSection");
+}
+
+async function startExam(){
+ const name=document.getElementById("studentName").value.trim();
+ const mobile=document.getElementById("mobileNumber").value.trim();
+ const msg=document.getElementById("startMessage");
+
+ if(!name || !mobile){
+  msg.textContent="Please enter both Name and Mobile Number.";
+  return;
+ }
+
+ if(!/^[0-9+\-\s]{8,16}$/.test(mobile)){
+  msg.textContent="Please enter a valid mobile number.";
+  return;
+ }
+
+ msg.textContent="Starting exam...";
+
+ try{
+  const {data,error}=await window.sb.rpc("start_public_exam",{
+   p_exam_id:selectedExam.id,
+   p_student_name:name,
+   p_mobile_number:mobile
+  });
+
+  if(error) throw error;
+
+  const session=Array.isArray(data)?data[0]:data;
+
+  sessionId=session?.session_id || session?.id;
+  deadline=session?.deadline_at || session?.expires_at || session?.end_at;
+
+  if(!sessionId){
+   throw new Error("Session ID was not returned by the server.");
+  }
+
+  const {data:qData,error:qError}=await window.sb.rpc(
+   "get_public_exam_questions",
+   {p_session_id:sessionId}
+  );
+
+  if(qError) throw qError;
+
+  questions=getRows(qData);
+  answers={};
+
+  if(!questions.length){
+   throw new Error("No questions found for this exam.");
+  }
+
+  renderQuestions();
+  document.getElementById("examHeading").textContent=selectedExam.title;
+  document.getElementById("examMessage").textContent="";
+  document.getElementById("submitButton").disabled=false;
+  submitting=false;
+
+  showOnly("examSection");
+  startTimer();
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
+
+function renderQuestions(){
+ const area=document.getElementById("questionsArea");
+ area.innerHTML="";
+
+ questions.forEach((q,index)=>{
+  const box=document.createElement("div");
+  box.className="question";
+
+  const heading=document.createElement("h3");
+  heading.textContent=(index+1)+". "+q.question_text;
+  box.appendChild(heading);
+
+  const options=Array.isArray(q.options)
+   ? q.options
+   : JSON.parse(q.options || "[]");
+
+  options.forEach((option,i)=>{
+   const label=document.createElement("label");
+   label.className="option";
+
+   const radio=document.createElement("input");
+   radio.type="radio";
+   radio.name="question_"+q.id;
+   radio.value=String(i+1);
+   radio.checked=String(answers[q.id] || "")===String(i+1);
+
+   radio.onchange=()=>{
+    answers[q.id]=i+1;
+    scheduleSave();
+   };
+
+   label.append(radio,document.createTextNode(option));
+   box.appendChild(label);
+  });
+
+  area.appendChild(box);
+ });
+
+ document.getElementById("questionProgress").textContent=
+  "Total Questions: "+questions.length;
+}
+
+function scheduleSave(){
+ clearTimeout(saveTimeout);
+ saveTimeout=setTimeout(saveAnswers,500);
+}
+
+async function saveAnswers(){
+ if(!sessionId || submitting) return;
+
+ try{
+  const {error}=await window.sb.rpc("save_public_exam_answers",{
+   p_session_id:sessionId,
+   p_answers:answers
+  });
+  if(error) console.error("Save error:",error.message);
+ }catch(e){
+  console.error(e);
+ }
+}
+
+function startTimer(){
+ clearInterval(timerInterval);
+
+ if(!deadline){
+  const minutes=Number(selectedExam.duration_minutes || 30);
+  deadline=new Date(Date.now()+minutes*60000).toISOString();
+ }
+
+ const endTime=new Date(deadline).getTime();
+
+ function update(){
+  const remaining=Math.max(0,Math.floor((endTime-Date.now())/1000));
+  const min=Math.floor(remaining/60);
+  const sec=remaining%60;
+
+  document.getElementById("timer").textContent=
+   "Time: "+String(min).padStart(2,"0")+":"+
+   String(sec).padStart(2,"0");
+
+  if(remaining<=0){
+   clearInterval(timerInterval);
+   submitExam(true);
+  }
+ }
+
+ update();
+ timerInterval=setInterval(update,1000);
+}
+
+async function submitExam(auto=false){
+ if(submitting) return;
+
+ const unanswered=questions.length-Object.keys(answers).length;
+
+ if(!auto && !confirm(
+  "Are you sure you want to submit? Unanswered questions: "+unanswered
+ )) return;
+
+ submitting=true;
+ clearInterval(timerInterval);
+ clearTimeout(saveTimeout);
+
+ const btn=document.getElementById("submitButton");
+ btn.disabled=true;
+ btn.textContent="Submitting...";
+
+ document.getElementById("examMessage").textContent=
+  "Submitting your answers...";
+
+ try{
+  const {data,error}=await window.sb.rpc("submit_public_exam",{
+   p_session_id:sessionId,
+   p_answers:answers
+  });
+
+  if(error) throw error;
+
+  const result=Array.isArray(data)?data[0]:data;
+
+  if(!result || typeof result!=="object"){
+   throw new Error("Result was not returned.");
+  }
+
+  showResult(result);
+
+ }catch(e){
+  submitting=false;
+  btn.disabled=false;
+  btn.textContent="Submit Exam";
+  document.getElementById("examMessage").textContent=
+   "Submission error: "+e.message;
+ }
+}
+
+function showResult(r){
+ clearInterval(timerInterval);
+ showOnly("resultSection");
+
+ const score=r.score ?? r.total_score ?? 0;
+ const total=r.total_marks ?? r.total ?? 0;
+ const correct=r.correct_count ?? r.correct ?? 0;
+ const wrong=r.wrong_count ?? r.wrong ?? 0;
+ const unanswered=r.unanswered_count ??
+  Math.max(0,questions.length-correct-wrong);
+
+ const box=document.getElementById("resultDetails");
+ box.innerHTML="";
+
+ [
+  ["Student",document.getElementById("studentName").value],
+  ["Exam",selectedExam.title],
+  ["Score",score+" / "+total],
+  ["Correct",correct],
+  ["Wrong",wrong],
+  ["Unanswered",unanswered]
+ ].forEach(item=>{
+  const p=document.createElement("p");
+  const strong=document.createElement("strong");
+  strong.textContent=item[0]+": ";
+  p.append(strong,document.createTextNode(String(item[1])));
+  box.appendChild(p);
+ });
+
+ const note=document.createElement("p");
+ note.className="muted";
+ note.textContent="Your attempt has been submitted successfully.";
+ box.appendChild(note);
+}
+
+loadExams();
+</script>
+</body>
+</html>
