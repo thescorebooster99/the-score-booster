@@ -263,18 +263,23 @@ async function startExam(){
   }
 
   const {data:qData,error:qError}=await window.sb.rpc(
-   "get_public_exam_questions",
-   {p_session_id:sessionId}
-  );
+ "get_public_exam_questions",
+ {p_session_id:sessionId}
+);
 
-  if(qError) throw qError;
+if(qError) throw qError;
 
-  questions=getRows(qData);
-  answers={};
+questions=qData.questions || [];
+deadline=qData.deadline_at;
+answers=qData.saved_answers || {};
 
-  if(!questions.length){
-   throw new Error("No questions found for this exam.");
-  }
+if(!questions.length){
+ throw new Error("No questions found for this exam.");
+}
+
+if(qData.title){
+ selectedExam.title=qData.title;
+}
 
   renderQuestions();
   document.getElementById("examHeading").textContent=selectedExam.title;
