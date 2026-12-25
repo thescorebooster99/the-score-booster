@@ -324,7 +324,27 @@ placeholder="Paste MCQ JSON here"></textarea>
 </div>
 
 <hr>
+<!-- BOOK PDF MANAGEMENT -->
+<div class="section">
+<h2>📚 Book PDF Management</h2>
 
+<p id="bookPdfStatus">Checking book PDF...</p>
+
+<label>Upload / Replace Main Book PDF</label>
+<input type="file" id="bookPdfFile" accept="application/pdf">
+
+<button onclick="uploadBookPDF()">Upload / Replace Book PDF</button>
+
+<button onclick="checkBookPDF()" style="background:#087e8b">
+Refresh Book Status
+</button>
+
+<button onclick="deleteBookPDF()" style="background:#dc2626">
+Delete Book PDF
+</button>
+
+<p id="bookPdfMessage"></p>
+</div>
 <!-- FREE PDF LIBRARY -->
 <div class="section">
 <h2>Free PDF Library Management</h2>
@@ -340,6 +360,7 @@ placeholder="Paste MCQ JSON here"></textarea>
 <p id="freePdfMessage"></p>
 
 <hr>
+  
 <h3>Uploaded Free PDFs</h3>
 
 <button onclick="loadFreePDFs()">Refresh PDF List</button>
@@ -378,7 +399,108 @@ Clear Form
 <script src="app.js"></script>
 
 <script>
+// MAIN BOOK PDF MANAGEMENT
 
+async function verifyBookAdmin(){
+ const {data:userData,error:userError}=await window.sb.auth.getUser();
+
+ if(userError || !userData.user){
+  throw new Error("Please login as admin.");
+ }
+
+ const {data:isAdmin,error}=await window.sb.rpc("is_admin");
+
+ if(error) throw error;
+ if(!isAdmin) throw new Error("Admin permission required.");
+}
+
+async function checkBookPDF(){
+ const msg=document.getElementById("bookPdfStatus");
+
+ msg.textContent="Checking...";
+
+ try{
+  await verifyBookAdmin();
+
+  const {data,error}=await window.sb.storage
+   .from("digital-books")
+   .list("",{search:"admission-guide.pdf"});
+
+  if(error) throw error;
+
+  const exists=(data||[]).some(
+   file=>file.name==="admission-guide.pdf"
+  );
+
+  msg.textContent=exists
+   ? "✅ Main Book PDF is uploaded."
+   : "⚠️ Main Book PDF not found.";
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
+
+async function uploadBookPDF(){
+ const msg=document.getElementById("bookPdfMessage");
+ const file=document.getElementById("bookPdfFile").files[0];
+
+ try{
+  await verifyBookAdmin();
+
+  if(!file) throw new Error("Please select a PDF.");
+  if(file.type!=="application/pdf"){
+   throw new Error("Only PDF files are allowed.");
+  }
+  if(file.size>40*1024*1024){
+   throw new Error("PDF must be under 40 MB.");
+  }
+
+  msg.textContent="Uploading / Replacing...";
+
+  const {error}=await window.sb.storage
+   .from("digital-books")
+   .upload("admission-guide.pdf",file,{
+    contentType:"application/pdf",
+    upsert:true
+   });
+
+  if(error) throw error;
+
+  msg.textContent="✅ Book PDF uploaded/replaced successfully!";
+  document.getElementById("bookPdfFile").value="";
+
+  await checkBookPDF();
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
+
+async function deleteBookPDF(){
+ if(!confirm("Are you sure you want to delete the main Book PDF?")) return;
+
+ const msg=document.getElementById("bookPdfMessage");
+
+ try{
+  await verifyBookAdmin();
+
+  msg.textContent="Deleting...";
+
+  const {error}=await window.sb.storage
+   .from("digital-books")
+   .remove(["admission-guide.pdf"]);
+
+  if(error) throw error;
+
+  msg.textContent="✅ Main Book PDF deleted successfully!";
+
+  await checkBookPDF();
+
+ }catch(e){
+  msg.textContent="Error: "+e.message;
+ }
+}
 // ADMIN LOGIN
 async function adminLogin(){
  const msg=document.getElementById("message");
@@ -405,6 +527,7 @@ async function adminLogin(){
   document.getElementById("adminSections").style.display="block";
    loadWebsiteAnalytics();
 loadInformationAdmin();
+checkBookPDF();
   msg.textContent="Admin login successful.";
 
  }catch(e){
