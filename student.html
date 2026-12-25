@@ -177,13 +177,7 @@ async function loadExams(){
 
    div.append(title,details,status);
 
-   if(exam.attempted || exam.submitted_at){
-    status.textContent="✅ Submitted";
-    btn.textContent="পরীক্ষা সম্পন্ন";
-    btn.disabled=true;
-    div.appendChild(btn);
-   }
-   else if(exam.started_at){
+   if(exam.started_at && !exam.submitted_at){
     const deadline=new Date(exam.deadline_at);
 
     if(now < deadline){
