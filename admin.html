@@ -476,7 +476,6 @@ async function uploadBookPDF(){
   msg.textContent="Error: "+e.message;
  }
 }
-
 async function deleteBookPDF(){
  if(!confirm("Are you sure you want to delete the main Book PDF?")) return;
 
@@ -485,22 +484,36 @@ async function deleteBookPDF(){
  try{
   await verifyBookAdmin();
 
-  msg.textContent="Deleting...";
+  msg.textContent="Deleting PDF...";
 
-  const {error}=await window.sb.storage
+  const {data,error}=await window.sb.storage
    .from("digital-books")
    .remove(["admission-guide.pdf"]);
 
   if(error) throw error;
 
-  msg.textContent="✅ Main Book PDF deleted successfully!";
+  const {data:files,error:checkError}=await window.sb.storage
+   .from("digital-books")
+   .list("",{search:"admission-guide.pdf"});
 
+  if(checkError) throw checkError;
+
+  const stillExists=(files||[]).some(
+   f=>f.name==="admission-guide.pdf"
+  );
+
+  if(stillExists){
+   throw new Error("PDF still exists. Check Storage DELETE permission.");
+  }
+
+  msg.textContent="Book PDF deleted and verified successfully!";
   await checkBookPDF();
 
  }catch(e){
-  msg.textContent="Error: "+e.message;
+  msg.textContent="Delete Error: "+e.message;
  }
 }
+
 // ADMIN LOGIN
 async function adminLogin(){
  const msg=document.getElementById("message");
